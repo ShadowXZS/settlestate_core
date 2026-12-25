@@ -1,0 +1,100 @@
+# SettleState Core — Workflow State & Execution DAG
+
+> Last updated: 2026-12-25
+> Active Phase: `0.0` (`IN_PROGRESS`)
+> Source of Truth: `.antigravity/rules/antigravityrules.md` & `.antigravity/Agents.md`
+
+## 1. Project Stack Bindings
+
+| Binding | Value |
+| :--- | :--- |
+| Primary Language & UI | Go 1.24+ (`go:embed` static binary) + PostgreSQL 16+ (`:5432` via `pgx/v5`) + React 18 / TypeScript / Vite (`web/`) |
+| Domain Contracts Path | `api/openapi.yaml`, `internal/domain/errors.go` |
+| Domain & Engine Source Path | `internal/domain/` (`money.go`, `fsm.go`, `rules.go`, `replay.go`, `errors.go`) |
+| Protected UI & Shell Files | `web/src/App.tsx`, `web/src/main.tsx`, `web/index.html`, `cmd/server/main.go` |
+| Static / Typecheck Command | `go vet ./... && ! grep -rnE "float32\|float64\|time\.Now\(\|math/rand" internal/domain/ && npm --prefix web run typecheck` |
+| Test Runner Command | `go test -race -v ./internal/domain/... ./internal/app/... && npm --prefix web test` |
+| Build & Runtime Smoke Command | `npm --prefix web run build && go build -o bin/settlestate-core ./cmd/server && docker compose up -d --build && curl -sf http://localhost:8080/readyz` |
+
+## 2. Execution DAG
+
+```mermaid
+flowchart TD
+    P00["0.0 Bootstrap Config & Logo (IN_PROGRESS)"] --> P01["0.1 Arch Boundaries & Contracts"]
+    P00 --> P02["0.2 Design System & UI Spec"]
+    P01 --> P10["1.0 Domain Money & Errors"]
+    P10 --> P11["1.1 Domain FSM & Rules"]
+    P11 --> P12["1.2 Domain Replay & Checksum"]
+    P01 --> P20["2.0 SQL Migrations & Schema"]
+    P20 --> P21["2.1 Postgres Adapter & Locks"]
+    P12 --> P22["2.2 App Use-Cases & Maker-Checker"]
+    P21 --> P22
+    P22 --> P23["2.3 HTTP Adapters & Middleware"]
+    P23 --> P24["2.4 Server Entrypoint & go:embed"]
+    P20 --> P25["2.5 Synthetic Seed & Fixtures"]
+    P02 --> P30["3.0 Web SPA Scaffold"]
+    P30 --> P31["3.1 Dashboard & Dispute Workbench"]
+    P30 --> P32["3.2 Approvals, Replay & Audit"]
+    P30 --> P33["3.3 Rules & Shadow-Test Studio"]
+    P24 --> P40["4.0 Observability, Integration & Audits"]
+    P25 --> P40
+    P31 --> P40
+    P32 --> P40
+    P33 --> P40
+    P40 --> P41["4.1 Flag Hygiene & Acceptance Gate"]
+```
+
+## 3. Phase Tracker (`0.0` – `4.1`)
+
+| Phase | Title | Specialist Overlays (max 3) | Depends On | Write-Scope / Artifacts | Status | Notes / Placeholders |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `0.0` | Bootstrap Config, Secrets, Flags & Logo Asset | `29`, `13`, `39` | — | `docs/WORKFLOW_STATE.md`, `internal/config/config.go`, `internal/config/config_test.go`, `web/public/logo.png` | `IN_PROGRESS` | Artifacts written; `go` toolchain, `go.mod`, `PROJECT_SPEC.md`, and `web/package.json` pending for exit-gate runs |
+| `0.1` | Architecture Boundaries, ADRs & Domain Contracts | `01`, `54`, `16` | `0.0` | `go.mod`, `PROJECT_SPEC.md`, `docs/ARCH_RULES.md`, `api/openapi.yaml`, `internal/domain/errors.go` | `PENDING` | `N/A` |
+| `0.2` | Design System & Cooper 5-State UI Spec | `02`, `12`, `11` | `0.0` | `docs/DESIGN_SYSTEM.md`, `docs/UI_SPEC.md` | `PENDING` | `N/A` |
+| `1.0` | Pure Domain Core: `int64` Micros & Errors | `03`, `07`, `26` | `0.1` | `internal/domain/money.go`, `internal/domain/money_test.go` | `PENDING` | Clock-free; zero `float32`/`float64` |
+| `1.1` | Pure Domain Core: FSM Matrix & Rules | `03`, `07`, `17` | `1.0` | `internal/domain/fsm.go`, `internal/domain/rules.go`, `internal/domain/*_test.go` | `PENDING` | Clock-free; explicit state matrix |
+| `1.2` | Pure Domain Core: Deterministic Replay & Checksum | `03`, `07`, `05` | `1.1` | `internal/domain/replay.go`, `internal/domain/replay_test.go` | `PENDING` | Zero-micros variance across permutations |
+| `2.0` | Database Migrations & Storage Schema | `15`, `22`, `38` | `0.1` | `migrations/001_init.sql`, `docker-compose.yml` | `PENDING` | `BIGINT` micros, append-only `audit_log`, `tenant_id` scoping |
+| `2.1` | Postgres Adapter (`pgx/v5`) & Locks | `15`, `17`, `13` | `2.0` | `internal/adapters/postgres/` | `PENDING` | `FOR UPDATE` TX, `UNIQUE (tenant_id, idempotency_key)` |
+| `2.2` | App Use-Cases, RBAC, Period Locks & SoD | `03`, `13`, `46` | `1.2`, `2.1` | `internal/app/` | `PENDING` | Enforces `maker_actor_id != checker_actor_id` via `FEATURE_FLAG_MAKER_CHECKER` |
+| `2.3` | HTTP Adapters, Auth Middleware & Health | `16`, `13`, `26` | `2.2` | `internal/adapters/http/` | `PENDING` | `/healthz`, `/readyz`, `/metrics`, tenant isolation (`404`) |
+| `2.4` | Server Entrypoint, SIGTERM Drain & `go:embed` | `24`, `09`, `29` | `2.3` | `cmd/server/main.go`, `Dockerfile` | `PENDING` | Consumes `internal/config` fail-fast loader & embeds `web/dist` |
+| `2.5` | Synthetic Tenant Seed Data & Test Fixtures | `35`, `15`, `38` | `2.0` | `fixtures/`, seed scripts | `PENDING` | Strict prod-exclusion guard |
+| `3.0` | Embedded Web SPA Scaffold | `06`, `02`, `12` | `0.2` | `web/package.json`, `web/index.html`, `web/src/main.tsx`, `web/src/App.tsx` | `PENDING` | Serves `web/public/logo.png` in embedded bundle |
+| `3.1` | Dashboard & Variance Hold / Dispute Workbench | `06`, `07`, `11` | `3.0` | `web/src/features/dashboard/`, `web/src/features/disputes/` | `PENDING` | <= 150 LOC per UI component; 5 UI states |
+| `3.2` | Approvals Inbox, Replay Inspector & Audit Trail | `06`, `12`, `07` | `3.0` | `web/src/features/approvals/`, `web/src/features/replay/`, `web/src/features/audit/` | `PENDING` | <= 150 LOC per UI component; 5 UI states |
+| `3.3` | Rule Config & Shadow-Test Studio | `06`, `16`, `07` | `3.0` | `web/src/features/rules/` | `PENDING` | Gated by `FEATURE_FLAG_SHADOW_REPLAY` |
+| `4.0` | Observability, Integration/Shadow/Load & Supply Chain | `09`, `08`, `23` | `2.4`, `2.5`, `3.1`, `3.2`, `3.3` | `tests/integration/`, `tests/perf/`, `tests/shadow/`, `docs/ONCALL_RUNBOOK.md` | `PENDING` | Rollout percentages deferred to `08` |
+| `4.1` | Flag Hygiene, Release Runbook & Acceptance Gate | `39`, `25`, `40` | `4.0` | `docs/CONFIG_FLAGS.md`, `docs/FLAG_HYGIENE_LEDGER.md`, `docs/RELEASE_RUNBOOK.md` | `PENDING` | Stale flag retirement deferred to `39` |
+
+## 4. Environment Configuration & Feature Flag Registry (`internal/config/`)
+
+| Env Var | Typed Field | Required | Default | Secret / Redacted | Kill-Switch / Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `DATABASE_URL` | `Config.DatabaseURL` (`Secret`) | Yes | `N/A` | Yes (`[REDACTED]` / `RedactedDatabaseURL()`) | Must use `postgres`/`postgresql` scheme with host |
+| `PORT` | `Config.Port` (`int`) | No | `8080` | No | Integer range `1..65535` |
+| `AUTH_MODE` | `Config.AuthMode` (`AuthMode`) | No | `api_key` | No | Allowed: `api_key`, `header`, `oidc` |
+| `API_KEY_PEPPER` | `Config.APIKeyPepper` (`Secret`) | When `AUTH_MODE=api_key` | `N/A` | Yes (`[REDACTED]`) | Min 16 chars; no leading/trailing whitespace |
+| `LOG_LEVEL` | `Config.LogLevel` (`LogLevel`) | No | `info` | No | Allowed: `debug`, `info`, `warn`, `error` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `Config.OTLPEndpoint` (`string`) | No | `""` | No | Optional `http`/`https` URL with host; no userinfo |
+| `FEATURE_FLAG_MAKER_CHECKER` | `Config.Flags.MakerChecker` (`bool`) | No | `true` | No | Kill-switch `false` (owner: `finops-security`, lifecycle: `active`) |
+| `FEATURE_FLAG_SHADOW_REPLAY` | `Config.Flags.ShadowReplay` (`bool`) | No | `false` | No | Kill-switch `false` (owner: `ledger-core`, lifecycle: `active`) |
+
+## 5. Deferred Scope & Unused Placeholders
+
+- **Deferred Specialist Work:**
+  - Flag rollout percentages and canary ramps: `DEFERRED` to `08-release-and-deploy-engineer.md` (Phase `4.0`).
+  - Stale flag retirement and dead branch removal: `DEFERRED` to `39-feature-lifecycle-flag-hygiene-engineer.md` (Phase `4.1`).
+  - Dependency lockfile / license auditing: `DEFERRED` to `23-supply-chain-license-auditor.md` (Phase `4.0`).
+  - Full multi-tenant storage/residency isolation architecture: `DEFERRED` to `38-multi-tenancy-isolation-engineer.md` (Phase `2.0`).
+- **Unused Placeholders:**
+  - `PROJECT_SPEC.md`: `N/A` (not yet present in repo; scheduled Phase `0.1`).
+  - `docs/ARCH_RULES.md`: `N/A` (scheduled Phase `0.1`).
+  - `docs/DESIGN_SYSTEM.md`: `N/A` (scheduled Phase `0.2`).
+  - `docs/CONFIG_FLAGS.md`: `N/A` (outside Phase `0.0` write-scope; scheduled Phase `4.1`).
+  - `docs/SECURITY_BOUNDARIES.md`: `N/A` (outside Phase `0.0` write-scope).
+  - `docs/FLAG_HYGIENE_LEDGER.md`: `N/A` (outside Phase `0.0` write-scope; scheduled Phase `4.1`).
+  - `.env.example`: `N/A` (outside Phase `0.0` write-scope).
+- **Phase `0.0` Verification Blockers:**
+  - `go` binary is not installed in the current environment.
+  - `go.mod`, `internal/domain/`, `internal/app/`, and `web/package.json` do not exist yet (out of Phase `0.0` write-scope).
