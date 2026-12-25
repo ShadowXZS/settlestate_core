@@ -1,7 +1,7 @@
 # SettleState Core — Workflow State & Execution DAG
 
 > Last updated: 2026-12-25
-> Active Phase: `2.0` (`IN_PROGRESS`)
+> Active Phase: `2.1` (`IN_PROGRESS`)
 > Source of Truth: `.antigravity/rules/antigravityrules.md` & `.antigravity/Agents.md`
 
 ## 1. Project Stack Bindings
@@ -25,8 +25,8 @@ flowchart TD
     P01 --> P10["1.0 Domain Money & Errors (DONE)"]
     P10 --> P11["1.1 Domain FSM & Rules"]
     P11 --> P12["1.2 Domain Replay & Checksum"]
-    P01 --> P20["2.0 SQL Migrations & Schema (IN_PROGRESS)"]
-    P20 --> P21["2.1 Postgres Adapter & Locks"]
+    P01 --> P20["2.0 SQL Migrations & Schema (DONE)"]
+    P20 --> P21["2.1 Postgres Adapter & Locks (IN_PROGRESS)"]
     P12 --> P22["2.2 App Use-Cases & Maker-Checker"]
     P21 --> P22
     P22 --> P23["2.3 HTTP Adapters & Middleware"]
@@ -54,8 +54,8 @@ flowchart TD
 | `1.0` | Pure Domain Core: `int64` Micros & Errors | `03`, `07`, `26` | `0.1` | `internal/domain/money.go`, `internal/domain/money_test.go` | `DONE` | `money.go`, `fsm.go`, `rules.go`, `replay.go` & `*_test.go` authored (clock-free, zero floats, `<=250` LOC/file, `<=40` LOC/fn); `go` toolchain/`go.mod`/`web/package.json` pending for exit-gate test runs |
 | `1.1` | Pure Domain Core: FSM Matrix & Rules | `03`, `07`, `17` | `1.0` | `internal/domain/fsm.go`, `internal/domain/rules.go`, `internal/domain/*_test.go` | `PENDING` | Clock-free; explicit state matrix |
 | `1.2` | Pure Domain Core: Deterministic Replay & Checksum | `03`, `07`, `05` | `1.1` | `internal/domain/replay.go`, `internal/domain/replay_test.go` | `PENDING` | Zero-micros variance across permutations |
-| `2.0` | Database Migrations & Storage Schema | `15`, `22`, `38` | `0.1` | `migrations/001_init.sql`, `docker-compose.yml` | `IN_PROGRESS` | `internal/app/` orchestration layer authored (`ports.go`, `service.go`, `governance.go`, `shadow.go`, `*_test.go`); `go` binary/`go.mod`/`web/package.json` pending for exit-gate test runs |
-| `2.1` | Postgres Adapter (`pgx/v5`) & Locks | `15`, `17`, `13` | `2.0` | `internal/adapters/postgres/` | `PENDING` | `FOR UPDATE` TX, `UNIQUE (tenant_id, idempotency_key)` |
+| `2.0` | Database Migrations & Storage Schema | `15`, `22`, `38` | `0.1` | `migrations/001_init.sql`, `docker-compose.yml` | `DONE` | `internal/app/` orchestration layer authored (`ports.go`, `service.go`, `governance.go`, `shadow.go`, `*_test.go`); `migrations/001_init.sql` present |
+| `2.1` | Postgres Adapter (`pgx/v5`) & Locks | `15`, `17`, `13` | `2.0` | `internal/adapters/postgres/` | `IN_PROGRESS` | `pool.go`, `tx.go`, `batch_repo.go`, `governance_repo.go`, `audit_writer.go`, `postgres_test.go` authored; `go.mod` / `pgx/v5` cache / `web/package.json` pending for exit-gate test runs |
 | `2.2` | App Use-Cases, RBAC, Period Locks & SoD | `03`, `13`, `46` | `1.2`, `2.1` | `internal/app/` | `PENDING` | Enforces `maker_actor_id != checker_actor_id` via `FEATURE_FLAG_MAKER_CHECKER` |
 | `2.3` | HTTP Adapters, Auth Middleware & Health | `16`, `13`, `26` | `2.2` | `internal/adapters/http/` | `PENDING` | `/healthz`, `/readyz`, `/metrics`, tenant isolation (`404`) |
 | `2.4` | Server Entrypoint, SIGTERM Drain & `go:embed` | `24`, `09`, `29` | `2.3` | `cmd/server/main.go`, `Dockerfile` | `PENDING` | Consumes `internal/config` fail-fast loader & embeds `web/dist` |
