@@ -60,7 +60,7 @@ export function VarianceWorkbench(props: VarianceWorkbenchProps) {
   const busy = batchState.status === 'INITIALIZING' || transitionState.status === 'PROCESSING';
   const locked = periodLock === 'HARD';
   const allowedTargets = batch ? ALLOWED_FSM_TRANSITIONS[batch.state] : [];
-  const chosenTarget = targetState !== '' && allowedTargets.includes(targetState) ? targetState : allowedTargets[0] ?? '';
+  const chosenTarget = targetState !== '' && allowedTargets.includes(targetState) ? targetState : (allowedTargets.at(0) ?? '');
   const preview = batch ? previewTotals(batch, adjustmentMicros) : undefined;
   const thrParsed = parseMicros(approvalThresholdMicros);
   const absParsed = preview?.valid ? parseMicros(preview.absDelta) : undefined;

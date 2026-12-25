@@ -39,9 +39,10 @@ type AuthMode string
 type LogLevel string
 
 const (
-	AuthModeAPIKey AuthMode = "api_key"
-	AuthModeHeader AuthMode = "header"
-	AuthModeOIDC   AuthMode = "oidc"
+	AuthModeAPIKey  AuthMode = "api_key"
+	AuthModeHeader  AuthMode = "header"
+	AuthModeOIDC    AuthMode = "oidc"
+	AuthModeSandbox AuthMode = "sandbox"
 	LogLevelDebug  LogLevel = "debug"
 	LogLevelInfo   LogLevel = "info"
 	LogLevelWarn   LogLevel = "warn"
@@ -155,10 +156,10 @@ func parseAuthMode(lookup LookupEnvFunc) (AuthMode, error) {
 		return AuthModeAPIKey, nil
 	}
 	switch AuthMode(val) {
-	case AuthModeAPIKey, AuthModeHeader, AuthModeOIDC:
+	case AuthModeAPIKey, AuthModeHeader, AuthModeOIDC, AuthModeSandbox:
 		return AuthMode(val), nil
 	}
-	return "", fmt.Errorf("%w: %s must be one of api_key, header, oidc", ErrInvalidEnv, envAuthMode)
+	return "", fmt.Errorf("%w: %s must be one of api_key, header, oidc, sandbox", ErrInvalidEnv, envAuthMode)
 }
 func parsePepper(lookup LookupEnvFunc, mode AuthMode) (Secret, error) {
 	raw, ok := lookup(envAPIKeyPepper)

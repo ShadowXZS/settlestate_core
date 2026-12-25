@@ -169,6 +169,8 @@ func authenticateRequest(r *http.Request, cfg AuthConfig) (app.ActorContext, err
 		return authenticateOIDC(r, cfg)
 	case config.AuthModeHeader:
 		return validActor(strings.TrimSpace(r.Header.Get(headerTenantID)), strings.TrimSpace(r.Header.Get(headerActorID)), app.Role(strings.ToLower(strings.TrimSpace(r.Header.Get(headerActorRole)))))
+	case config.AuthModeSandbox:
+		return app.ActorContext{TenantID: "tenant-sandbox-demo", ActorID: "actor-sandbox-viewer", Role: app.RoleViewer}, nil
 	default:
 		return app.ActorContext{}, domain.ErrUnauthorized
 	}

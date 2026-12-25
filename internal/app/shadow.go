@@ -88,7 +88,9 @@ func (s *Service) GetBatch(ctx context.Context, actor ActorContext, batchID stri
 	}
 	b, err := s.batches.Get(ctx, actor.TenantID, batchID)
 	if err != nil || b.TenantID != actor.TenantID {
-		return BatchRecord{}, domain.NewTenantNotFound()
+		denial := domain.NewTenantNotFound()
+		s.recordDenial(ctx, actor, "BATCH_READ", batchID, "", "", denial)
+		return BatchRecord{}, denial
 	}
 	return b, nil
 }

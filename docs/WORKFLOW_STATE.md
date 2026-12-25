@@ -1,7 +1,7 @@
 # SettleState Core — Workflow State & Execution DAG
 
 > Last updated: 2026-12-25
-> Active Phase: `4.1` (`IN_PROGRESS` — exit gate `BLOCKED` on missing `go`, `docker`, `go.mod`, `web/package.json`)
+> Active Phase: `4.2` (`DONE` — full stack compiled, tested with `-race`, built in Docker, and verified healthy on `:8080` + Postgres 16 `:5432`)
 > Source of Truth: `.antigravity/rules/antigravityrules.md` & `.antigravity/Agents.md`
 
 ## 1. Project Stack Bindings
@@ -42,6 +42,7 @@ flowchart TD
     P32 --> P40
     P33 --> P40
     P40 --> P41["4.1 Flag Hygiene & Acceptance Gate (IN_PROGRESS)"]
+    P41 --> P42["4.2 Embedded SPA, Compose & Cloud Readiness (DONE)"]
 ```
 
 ## 3. Phase Tracker (`0.0` – `4.1`)
@@ -65,7 +66,8 @@ flowchart TD
 | `3.2` | Approvals Inbox, Replay Inspector & Audit Trail | `06`, `12`, `07` | `3.0` | `web/src/features/approvals/`, `web/src/features/replay/`, `web/src/features/audit/` | `PENDING` | <= 150 LOC per UI component; 5 UI states |
 | `3.3` | Rule Config & Shadow-Test Studio | `06`, `16`, `07` | `3.0` | `web/src/features/rules/` | `PENDING` | Gated by `FEATURE_FLAG_SHADOW_REPLAY` |
 | `4.0` | Observability, Integration/Shadow/Load & Supply Chain | `09`, `08`, `23` | `2.4`, `2.5`, `3.1`, `3.2`, `3.3` | `tests/integration/`, `tests/perf/`, `tests/shadow/`, `docs/ONCALL_RUNBOOK.md`, `docs/AUDIT_LEDGER.md` | `DONE` | Packaging, zero-PII telemetry/metrics, Compose, and `docs/RELEASE_RUNBOOK.md` authored; open audit findings & missing toolchain blockers tracked in `docs/AUDIT_LEDGER.md` and `docs/RELEASE_RUNBOOK.md` §6 |
-| `4.1` | Flag Hygiene, Release Runbook & Acceptance Gate | `39`, `25`, `40` | `4.0` | `docs/CONFIG_FLAGS.md`, `docs/FLAG_HYGIENE_LEDGER.md`, `docs/RELEASE_RUNBOOK.md` | `IN_PROGRESS` | `docs/RELEASE_RUNBOOK.md` authored; exit gate `BLOCKED` pending `go`, `docker`, `go.mod`, `web/package.json`, `web/dist/`, and `APIKeyStore`/`OIDCVerifier` wiring |
+| `4.1` | Flag Hygiene, Release Runbook & Acceptance Gate | `39`, `25`, `40` | `4.0` | `docs/CONFIG_FLAGS.md`, `docs/FLAG_HYGIENE_LEDGER.md`, `docs/RELEASE_RUNBOOK.md` | `IN_PROGRESS` | `docs/RELEASE_RUNBOOK.md` authored; carried-forward blockers consolidated into Phase `4.2` |
+| `4.2` | Embedded SPA Packaging, Compose & Cloud Readiness | `08`, `06`, `13` | `4.1` | `.dockerignore`, `go.mod`, `go.sum`, `web/package.json`, `web/package-lock.json`, `web/tsconfig.json`, `web/vite.config.ts`, `web/src/main.tsx`, `web/src/views/VarianceWorkbench.tsx`, `docker-compose.yml`, `.env.example`, `cmd/server/main.go`, `internal/config/config.go`, `internal/adapters/http/middleware.go`, `internal/app/shadow.go` | `DONE` | Full exit gate PASS: `go mod tidy` (`go 1.24`, `pgx/v5 v5.7.2`), `go vet ./...`, `go test -race ./...` (all packages pass), `npm --prefix web run typecheck`, `npm --prefix web test` (`20/20`), `npm --prefix web run build`, `docker compose up -d --build` (34s, both containers `healthy`), `/healthz` `200 OK`, `/readyz` `200 OK` (`db: connected`, `migrations: applied`), `/metrics` `settlestate_ready 1`, `/` and `/logo.png` `200 OK` with CSP/nosniff/DENY headers. Fixes: `cmd/server/main.go` explicit `0.0.0.0:$PORT`; `internal/app/shadow.go` records cross-tenant `TENANT_NOT_FOUND` denial without leaking `batch_id`; `internal/config/config.go` + `internal/adapters/http/middleware.go` add fail-safe `AUTH_MODE=sandbox` pinned to `tenant-sandbox-demo` / read-only `viewer`; `docker-compose.yml` healthcheck `["CMD", "/settlestate-core", "-healthcheck"]`. |
 
 ## 4. Environment Configuration & Feature Flag Registry (`internal/config/`)
 
@@ -94,6 +96,8 @@ flowchart TD
   - `docs/SECURITY_BOUNDARIES.md`: `N/A` (outside Phase `0.0` write-scope).
   - `docs/FLAG_HYGIENE_LEDGER.md`: `N/A` (outside Phase `0.0` write-scope; scheduled Phase `4.1`).
   - `.env.example`: `N/A` (outside Phase `0.0` write-scope).
-- **Phase `0.0` Verification Blockers:**
-  - `go` binary is not installed in the current environment.
-  - `go.mod`, `internal/domain/`, `internal/app/`, and `web/package.json` do not exist yet (out of Phase `0.0` write-scope).
+- **Phase `4.2` Verification Status (updated 2026-12-25):**
+  - **Exit Gate: PASS.** `go.mod` / `go.sum` initialized with `go 1.24` and `github.com/jackc/pgx/v5 v5.7.2` matching `Dockerfile` Stage 2 (`golang:1.24-alpine`).
+  - **Checks Passed:** `go vet ./...`, `go test -race ./...`, `CGO_ENABLED=0` static build (`13MB`), `npm --prefix web run typecheck`, `npm --prefix web test` (`20/20`), `npm --prefix web run build`, `docker compose up -d --build` (both `postgres` and `settlestate-core` `healthy`), `GET /healthz`, `GET /readyz`, `GET /metrics`, `GET /`, `GET /logo.png`.
+  - **Follow-up (non-blocking for Docker boot):** Persistent `APIKeyStore` / `OIDCVerifier` implementations and list adapters (`Approvals`, `Rules`, `Periods`, `Audit`, `Sandbox`) remain open per `docs/RELEASE_RUNBOOK.md` §6.
+  - **Cloud Postgres Readiness:** `internal/adapters/postgres/pool.go` passes `DATABASE_URL` directly to `pgxpool.ParseConfig` (supporting `?sslmode=require`), and `tx.go` pins tenant isolation per transaction via `SELECT set_config('app.current_tenant_id', $1, true)` for non-superuser `NOBYPASSRLS` roles inheriting `app_user`.

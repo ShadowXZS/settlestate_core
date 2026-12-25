@@ -40,7 +40,7 @@ services:
       FEATURE_FLAG_MAKER_CHECKER: "${FEATURE_FLAG_MAKER_CHECKER:-true}"
       FEATURE_FLAG_SHADOW_REPLAY: "${FEATURE_FLAG_SHADOW_REPLAY:-false}"
     healthcheck:
-      test: ["/settlestate-core", "-healthcheck"]
+      test: ["CMD", "/settlestate-core", "-healthcheck"]
       interval: 10s
       timeout: 3s
       retries: 5
