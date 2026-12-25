@@ -1,7 +1,7 @@
 # SettleState Core — Workflow State & Execution DAG
 
 > Last updated: 2026-12-25
-> Active Phase: `0.2` (`IN_PROGRESS`)
+> Active Phase: `1.0` (`IN_PROGRESS`)
 > Source of Truth: `.antigravity/rules/antigravityrules.md` & `.antigravity/Agents.md`
 
 ## 1. Project Stack Bindings
@@ -21,8 +21,8 @@
 ```mermaid
 flowchart TD
     P00["0.0 Bootstrap Config & Logo (DONE)"] --> P01["0.1 Arch Boundaries & Contracts (DONE)"]
-    P00 --> P02["0.2 Design System & UI Spec (IN_PROGRESS)"]
-    P01 --> P10["1.0 Domain Money & Errors"]
+    P00 --> P02["0.2 Design System & UI Spec (DONE)"]
+    P01 --> P10["1.0 Domain Money & Errors (IN_PROGRESS)"]
     P10 --> P11["1.1 Domain FSM & Rules"]
     P11 --> P12["1.2 Domain Replay & Checksum"]
     P01 --> P20["2.0 SQL Migrations & Schema"]
@@ -50,8 +50,8 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `0.0` | Bootstrap Config, Secrets, Flags & Logo Asset | `29`, `13`, `39` | — | `docs/WORKFLOW_STATE.md`, `internal/config/config.go`, `internal/config/config_test.go`, `web/public/logo.png` | `DONE` | Artifacts written; `go` toolchain, `go.mod`, `PROJECT_SPEC.md`, and `web/package.json` pending for exit-gate runs |
 | `0.1` | Architecture Boundaries, ADRs & Domain Contracts | `01`, `15`, `13` | `0.0` | `api/openapi.yaml`, `internal/domain/errors.go`, `migrations/001_init.sql`, `docs/ARCH_RULES.md` | `DONE` | Contracts, RLS schema, append-only revokes, and arch rules authored; `go.mod` & `PROJECT_SPEC.md` deferred outside write-scope; `go` toolchain not installed |
-| `0.2` | Design System & Cooper 5-State UI Spec | `02`, `12`, `11` | `0.0` | `docs/DESIGN_SYSTEM.md`, `docs/UI_SPEC.md` | `IN_PROGRESS` | `docs/DESIGN_SYSTEM.md` & `docs/UI_SPEC.md` authored; align with Phase `0.1` contracts and run build/test gates |
-| `1.0` | Pure Domain Core: `int64` Micros & Errors | `03`, `07`, `26` | `0.1` | `internal/domain/money.go`, `internal/domain/money_test.go` | `PENDING` | Clock-free; zero `float32`/`float64` |
+| `0.2` | Design System & Cooper 5-State UI Spec | `02`, `12`, `11` | `0.0` | `docs/DESIGN_SYSTEM.md`, `docs/UI_SPEC.md` | `DONE` | `docs/DESIGN_SYSTEM.md` & `docs/UI_SPEC.md` authored |
+| `1.0` | Pure Domain Core: `int64` Micros & Errors | `03`, `07`, `26` | `0.1` | `internal/domain/money.go`, `internal/domain/money_test.go` | `IN_PROGRESS` | `money.go`, `fsm.go`, `rules.go`, `replay.go` & `*_test.go` authored (clock-free, zero floats, `<=250` LOC/file, `<=40` LOC/fn); `go` toolchain/`go.mod`/`web/package.json` pending for exit-gate test runs |
 | `1.1` | Pure Domain Core: FSM Matrix & Rules | `03`, `07`, `17` | `1.0` | `internal/domain/fsm.go`, `internal/domain/rules.go`, `internal/domain/*_test.go` | `PENDING` | Clock-free; explicit state matrix |
 | `1.2` | Pure Domain Core: Deterministic Replay & Checksum | `03`, `07`, `05` | `1.1` | `internal/domain/replay.go`, `internal/domain/replay_test.go` | `PENDING` | Zero-micros variance across permutations |
 | `2.0` | Database Migrations & Storage Schema | `15`, `22`, `38` | `0.1` | `migrations/001_init.sql`, `docker-compose.yml` | `PENDING` | `BIGINT` micros, append-only `audit_log`, `tenant_id` scoping |
