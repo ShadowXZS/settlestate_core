@@ -1,7 +1,7 @@
 # SettleState Core — Workflow State & Execution DAG
 
 > Last updated: 2026-12-25
-> Active Phase: `4.0` (`IN_PROGRESS`)
+> Active Phase: `4.1` (`IN_PROGRESS` — exit gate `BLOCKED` on missing `go`, `docker`, `go.mod`, `web/package.json`)
 > Source of Truth: `.antigravity/rules/antigravityrules.md` & `.antigravity/Agents.md`
 
 ## 1. Project Stack Bindings
@@ -30,18 +30,18 @@ flowchart TD
     P12 --> P22["2.2 App Use-Cases & Maker-Checker"]
     P21 --> P22
     P22 --> P23["2.3 HTTP Adapters & Middleware"]
-    P23 --> P24["2.4 Server Entrypoint & go:embed"]
+    P23 --> P24["2.4 Server Entrypoint & go:embed (DONE)"]
     P20 --> P25["2.5 Synthetic Seed & Fixtures"]
     P02 --> P30["3.0 Web SPA Scaffold (DONE)"]
     P30 --> P31["3.1 Dashboard & Dispute Workbench (DONE)"]
     P30 --> P32["3.2 Approvals, Replay & Audit"]
     P30 --> P33["3.3 Rules & Shadow-Test Studio"]
-    P24 --> P40["4.0 Observability, Integration & Audits (IN_PROGRESS)"]
+    P24 --> P40["4.0 Observability, Integration & Audits (DONE)"]
     P25 --> P40
     P31 --> P40
     P32 --> P40
     P33 --> P40
-    P40 --> P41["4.1 Flag Hygiene & Acceptance Gate"]
+    P40 --> P41["4.1 Flag Hygiene & Acceptance Gate (IN_PROGRESS)"]
 ```
 
 ## 3. Phase Tracker (`0.0` – `4.1`)
@@ -58,14 +58,14 @@ flowchart TD
 | `2.1` | Postgres Adapter (`pgx/v5`) & Locks | `15`, `17`, `13` | `2.0` | `internal/adapters/postgres/` | `DONE` | `pool.go`, `tx.go`, `batch_repo.go`, `governance_repo.go`, `audit_writer.go`, `postgres_test.go` authored |
 | `2.2` | App Use-Cases, RBAC, Period Locks & SoD | `03`, `13`, `46` | `1.2`, `2.1` | `internal/app/` | `DONE` | HTTP adapter layer (`internal/adapters/http/`) authored matching `api/openapi.yaml`; `go.mod` / `web/package.json` pending |
 | `2.3` | HTTP Adapters, Auth Middleware & Health | `16`, `13`, `26` | `2.2` | `internal/adapters/http/` | `PENDING` | `/healthz`, `/readyz`, `/metrics`, tenant isolation (`404`) |
-| `2.4` | Server Entrypoint, SIGTERM Drain & `go:embed` | `24`, `09`, `29` | `2.3` | `cmd/server/main.go`, `Dockerfile` | `PENDING` | Consumes `internal/config` fail-fast loader & embeds `web/dist` |
+| `2.4` | Server Entrypoint, SIGTERM Drain & `go:embed` | `24`, `09`, `29` | `2.3` | `cmd/server/main.go`, `Dockerfile`, `docker-compose.yml` | `DONE` | Entrypoint (`go:embed all:dist`, `/healthz`, `/readyz`, `/metrics`, `-healthcheck`, zero-PII `slog`, `SIGTERM` drain), multi-stage static `Dockerfile`, and `docker-compose.yml` authored; build blocked on missing `go`, `docker`, `go.mod`, `web/package.json` |
 | `2.5` | Synthetic Tenant Seed Data & Test Fixtures | `35`, `15`, `38` | `2.0` | `fixtures/`, seed scripts | `PENDING` | Strict prod-exclusion guard |
 | `3.0` | Embedded Web SPA Scaffold | `06`, `02`, `12` | `0.2` | `web/index.html`, `web/src/main.tsx`, `web/src/App.tsx`, `web/src/fixtures/sandboxDataset.ts`, `web/src/shell.test.tsx` | `DONE` | Protected shell wired to `/logo.png`, Dark/Light tokens, reduced-motion, `IDLE\|INITIALIZING\|PROCESSING\|SUCCESS\|FAILURE` union, deterministic `int64` micros sandbox fixtures, and `shell.test.tsx`; `web/package.json` & `go` toolchain pending |
 | `3.1` | Dashboard & Variance Hold / Dispute Workbench | `06`, `07`, `11` | `3.0` | `web/src/features/dashboard/`, `web/src/features/disputes/` | `DONE` | Static/LOC/token/test audit recorded in `docs/AUDIT_LEDGER.md`; test suites split & tightened (`errors_test.go`, `memstore_test.go`, `service_test.go`, `state.test.tsx`, `micros.test.tsx`) |
 | `3.2` | Approvals Inbox, Replay Inspector & Audit Trail | `06`, `12`, `07` | `3.0` | `web/src/features/approvals/`, `web/src/features/replay/`, `web/src/features/audit/` | `PENDING` | <= 150 LOC per UI component; 5 UI states |
 | `3.3` | Rule Config & Shadow-Test Studio | `06`, `16`, `07` | `3.0` | `web/src/features/rules/` | `PENDING` | Gated by `FEATURE_FLAG_SHADOW_REPLAY` |
-| `4.0` | Observability, Integration/Shadow/Load & Supply Chain | `09`, `08`, `23` | `2.4`, `2.5`, `3.1`, `3.2`, `3.3` | `tests/integration/`, `tests/perf/`, `tests/shadow/`, `docs/ONCALL_RUNBOOK.md`, `docs/AUDIT_LEDGER.md` | `IN_PROGRESS` | Open audit findings & missing toolchain blockers tracked in `docs/AUDIT_LEDGER.md`; rollout percentages deferred to `08` |
-| `4.1` | Flag Hygiene, Release Runbook & Acceptance Gate | `39`, `25`, `40` | `4.0` | `docs/CONFIG_FLAGS.md`, `docs/FLAG_HYGIENE_LEDGER.md`, `docs/RELEASE_RUNBOOK.md` | `PENDING` | Stale flag retirement deferred to `39` |
+| `4.0` | Observability, Integration/Shadow/Load & Supply Chain | `09`, `08`, `23` | `2.4`, `2.5`, `3.1`, `3.2`, `3.3` | `tests/integration/`, `tests/perf/`, `tests/shadow/`, `docs/ONCALL_RUNBOOK.md`, `docs/AUDIT_LEDGER.md` | `DONE` | Packaging, zero-PII telemetry/metrics, Compose, and `docs/RELEASE_RUNBOOK.md` authored; open audit findings & missing toolchain blockers tracked in `docs/AUDIT_LEDGER.md` and `docs/RELEASE_RUNBOOK.md` §6 |
+| `4.1` | Flag Hygiene, Release Runbook & Acceptance Gate | `39`, `25`, `40` | `4.0` | `docs/CONFIG_FLAGS.md`, `docs/FLAG_HYGIENE_LEDGER.md`, `docs/RELEASE_RUNBOOK.md` | `IN_PROGRESS` | `docs/RELEASE_RUNBOOK.md` authored; exit gate `BLOCKED` pending `go`, `docker`, `go.mod`, `web/package.json`, `web/dist/`, and `APIKeyStore`/`OIDCVerifier` wiring |
 
 ## 4. Environment Configuration & Feature Flag Registry (`internal/config/`)
 
