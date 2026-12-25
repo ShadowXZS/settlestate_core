@@ -1,0 +1,16 @@
+# Exclude dependencies, build outputs, VCS metadata, and local agent rules.
+# Keep web/package.json, web/package-lock.json, and web/src/ in build context.
+web/node_modules
+web/dist
+.git
+.antigravity/
+bin/
+settlestate-core
+cmd/server/dist
+*.exe
+*.test
+*.out
+coverage.txt
+.env
+.env.*
+!.env.example

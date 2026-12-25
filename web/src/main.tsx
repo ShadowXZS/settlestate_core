@@ -114,7 +114,7 @@ export function injectDesignTokens(doc: Document): void {
   doc.head.appendChild(style);
 }
 
-const rootEl = document.getElementById('root');
+const rootEl = typeof document !== 'undefined' ? document.getElementById('root') : null;
 if (rootEl !== null) {
   injectDesignTokens(document);
   createRoot(rootEl).render(

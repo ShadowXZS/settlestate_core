@@ -122,7 +122,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return serveWithGracefulShutdown(ctx, cfg.Addr(), handler, ready, logger)
+	return serveWithGracefulShutdown(ctx, fmt.Sprintf("0.0.0.0:%d", cfg.Port), handler, ready, logger)
 }
 func buildHandler(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) (http.Handler, *readinessState, error) {
 	deps, flags := postgres.NewRepositories(pool), runtimeFlags{mc: cfg.Flags.MakerChecker, sr: cfg.Flags.ShadowReplay}

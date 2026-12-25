@@ -33,7 +33,7 @@ services:
       # In production, connect as a dedicated LOGIN NOBYPASSRLS role inheriting app_user.
       DATABASE_URL: "${DATABASE_URL:-postgres://settlestate:local-dev-only-password@postgres:5432/settlestate?sslmode=disable}"
       PORT: "${PORT:-8080}"
-      AUTH_MODE: "${AUTH_MODE:-api_key}"
+      AUTH_MODE: "${AUTH_MODE:-sandbox}"
       API_KEY_PEPPER: "${API_KEY_PEPPER:-local-dev-pepper-not-for-production}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
