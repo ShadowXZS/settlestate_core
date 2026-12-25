@@ -1,7 +1,7 @@
 # SettleState Core — Workflow State & Execution DAG
 
 > Last updated: 2026-12-25
-> Active Phase: `2.2` (`IN_PROGRESS`)
+> Active Phase: `3.0` (`IN_PROGRESS`)
 > Source of Truth: `.antigravity/rules/antigravityrules.md` & `.antigravity/Agents.md`
 
 ## 1. Project Stack Bindings
@@ -56,11 +56,11 @@ flowchart TD
 | `1.2` | Pure Domain Core: Deterministic Replay & Checksum | `03`, `07`, `05` | `1.1` | `internal/domain/replay.go`, `internal/domain/replay_test.go` | `PENDING` | Zero-micros variance across permutations |
 | `2.0` | Database Migrations & Storage Schema | `15`, `22`, `38` | `0.1` | `migrations/001_init.sql`, `docker-compose.yml` | `DONE` | `internal/app/` orchestration layer authored (`ports.go`, `service.go`, `governance.go`, `shadow.go`, `*_test.go`); `migrations/001_init.sql` present |
 | `2.1` | Postgres Adapter (`pgx/v5`) & Locks | `15`, `17`, `13` | `2.0` | `internal/adapters/postgres/` | `DONE` | `pool.go`, `tx.go`, `batch_repo.go`, `governance_repo.go`, `audit_writer.go`, `postgres_test.go` authored |
-| `2.2` | App Use-Cases, RBAC, Period Locks & SoD | `03`, `13`, `46` | `1.2`, `2.1` | `internal/app/` | `IN_PROGRESS` | HTTP adapter layer (`internal/adapters/http/`) authored matching `api/openapi.yaml`; `go.mod` / `web/package.json` pending |
+| `2.2` | App Use-Cases, RBAC, Period Locks & SoD | `03`, `13`, `46` | `1.2`, `2.1` | `internal/app/` | `DONE` | HTTP adapter layer (`internal/adapters/http/`) authored matching `api/openapi.yaml`; `go.mod` / `web/package.json` pending |
 | `2.3` | HTTP Adapters, Auth Middleware & Health | `16`, `13`, `26` | `2.2` | `internal/adapters/http/` | `PENDING` | `/healthz`, `/readyz`, `/metrics`, tenant isolation (`404`) |
 | `2.4` | Server Entrypoint, SIGTERM Drain & `go:embed` | `24`, `09`, `29` | `2.3` | `cmd/server/main.go`, `Dockerfile` | `PENDING` | Consumes `internal/config` fail-fast loader & embeds `web/dist` |
 | `2.5` | Synthetic Tenant Seed Data & Test Fixtures | `35`, `15`, `38` | `2.0` | `fixtures/`, seed scripts | `PENDING` | Strict prod-exclusion guard |
-| `3.0` | Embedded Web SPA Scaffold | `06`, `02`, `12` | `0.2` | `web/package.json`, `web/index.html`, `web/src/main.tsx`, `web/src/App.tsx` | `PENDING` | Serves `web/public/logo.png` in embedded bundle |
+| `3.0` | Embedded Web SPA Scaffold | `06`, `02`, `12` | `0.2` | `web/package.json`, `web/index.html`, `web/src/main.tsx`, `web/src/App.tsx` | `IN_PROGRESS` | `types/ledger.ts`, `lib/micros.ts`, `lib/apiClient.ts`, 6 command-center views (`<=150` LOC each), and `state.test.tsx` authored; protected shell files (`App.tsx`, `main.tsx`, `index.html`, `package.json`) pending |
 | `3.1` | Dashboard & Variance Hold / Dispute Workbench | `06`, `07`, `11` | `3.0` | `web/src/features/dashboard/`, `web/src/features/disputes/` | `PENDING` | <= 150 LOC per UI component; 5 UI states |
 | `3.2` | Approvals Inbox, Replay Inspector & Audit Trail | `06`, `12`, `07` | `3.0` | `web/src/features/approvals/`, `web/src/features/replay/`, `web/src/features/audit/` | `PENDING` | <= 150 LOC per UI component; 5 UI states |
 | `3.3` | Rule Config & Shadow-Test Studio | `06`, `16`, `07` | `3.0` | `web/src/features/rules/` | `PENDING` | Gated by `FEATURE_FLAG_SHADOW_REPLAY` |
