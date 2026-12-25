@@ -1,0 +1,1685 @@
+openapi: 3.0.3
+info:
+  title: SettleState Core API
+  version: 0.1.0
+  description: |
+    Canonical HTTP/JSON contract for SettleState Core's deterministic settlement
+    ledger, finite state machine (FSM), Maker-Checker approval workflow,
+    step-through replay verifier, shadow rule simulator, accounting period locks,
+    and append-only audit trail.
+
+    All monetary amounts are transmitted exclusively as canonical base-10 integer
+    strings representing signed int64 micro-units (1.00 = 1,000,000 micros).
+    JSON numbers/floats are strictly forbidden on monetary fields.
+
+    Tenant scoping is enforced server-side with PostgreSQL FORCE ROW LEVEL
+    SECURITY via SET LOCAL app.current_tenant_id. Missing and cross-tenant
+    resource lookups return identical 404 TENANT_NOT_FOUND responses.
+servers:
+  - url: http://localhost:8080
+    description: Local SettleState Core server
+
+security:
+  - ApiKeyAuth: []
+  - BearerOIDC: []
+  - HeaderTenantAuth: []
+
+tags:
+  - name: Ops
+    description: Liveness, readiness, and metrics endpoints
+  - name: Batches
+    description: Settlement batch ingestion, listing, and FSM transitions
+  - name: Approvals
+    description: Maker-Checker Segregation of Duties (SoD) approval queue
+  - name: Replay
+    description: Deterministic event-log replay and shadow rule simulation
+  - name: Rules
+    description: Immutable rule version configuration
+  - name: Periods
+    description: Accounting period lock governance (OPEN, SOFT, HARD)
+  - name: Audit
+    description: Append-only audit trail inspection
+  - name: Sandbox
+    description: Isolated synthetic tenant dataset controls
+
+paths:
+  /healthz:
+    get:
+      tags: [Ops]
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+
+  /readyz:
+    get:
+      tags: [Ops]
+      summary: Readiness probe (database connectivity and migrations)
+      security: []
+      responses:
+        "200":
+          description: Service is ready to accept traffic
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, db, migrations]
+                properties:
+                  status:
+                    type: string
+                    enum: [ready]
+                  db:
+                    type: string
+                    enum: [connected]
+                  migrations:
+                    type: string
+                    enum: [applied]
+        "503":
+          description: Service is not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /metrics:
+    get:
+      tags: [Ops]
+      summary: Prometheus/OpenMetrics exposition
+      security: []
+      responses:
+        "200":
+          description: Text metrics payload
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /v1/batches:
+    get:
+      tags: [Batches]
+      summary: List settlement batches in the active tenant workspace
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: period_key
+          in: query
+          schema:
+            $ref: "#/components/schemas/PeriodKey"
+        - name: state
+          in: query
+          schema:
+            $ref: "#/components/schemas/BatchState"
+        - name: currency
+          in: query
+          schema:
+            $ref: "#/components/schemas/CurrencyCode"
+        - name: psp_source
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Paginated batch summary list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Batches]
+      summary: Ingest a new settlement batch (idempotent)
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IngestBatchRequest"
+      responses:
+        "201":
+          description: Batch ingested and initial ledger event appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "200":
+          description: Idempotent replay matched existing request payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /v1/batches/{batch_id}:
+    get:
+      tags: [Batches]
+      summary: Fetch a single settlement batch by ID
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/BatchIdPath"
+      responses:
+        "200":
+          description: Batch detail with exact micro-unit buckets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/batches/{batch_id}/transitions:
+    post:
+      tags: [Batches]
+      summary: Execute an idempotent FSM transition, variance hold, or dispute action
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/BatchIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransitionRequest"
+      responses:
+        "200":
+          description: Transition applied immediately and ledger event appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransitionResponse"
+        "202":
+          description: Delta exceeded approval_threshold_micros; queued for Maker-Checker review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransitionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /v1/batches/{batch_id}/events:
+    get:
+      tags: [Batches]
+      summary: List immutable ledger events for a batch in sequence order
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/BatchIdPath"
+        - name: from_sequence
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Ordered immutable ledger events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LedgerEventListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/batches/{batch_id}/replay:
+    get:
+      tags: [Replay]
+      summary: Deterministically replay ledger events for a batch
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/BatchIdPath"
+        - name: up_to_sequence
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: verify_permutations
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Step-by-step replay fold and integrity checksum verification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/batches/{batch_id}/replay/verify:
+    post:
+      tags: [Replay]
+      summary: Verify zero-micros variance across event permutations and checksums
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/BatchIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permutation_count]
+              properties:
+                permutation_count:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        "200":
+          description: Replay verification succeeded with zero-micros variance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayVerificationResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/shadow-runs:
+    post:
+      tags: [Replay]
+      summary: Run a read-only shadow simulation comparing a draft rule against historical batches
+      description: Gated by FEATURE_FLAG_SHADOW_REPLAY (returns 403 SHADOW_FLAG_DISABLED when false).
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowRunRequest"
+      responses:
+        "200":
+          description: Simulation diff report (zero ledger writes)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowRunResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /v1/approvals:
+    get:
+      tags: [Approvals]
+      summary: List Maker-Checker approval requests
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ApprovalStatus"
+        - name: batch_id
+          in: query
+          schema:
+            type: string
+        - name: exclude_maker_self
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Approval queue items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/approvals/{approval_id}:
+    get:
+      tags: [Approvals]
+      summary: Fetch a single approval request
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/ApprovalIdPath"
+      responses:
+        "200":
+          description: Approval detail with exact micro-unit deltas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingApproval"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/approvals/{approval_id}/decision:
+    post:
+      tags: [Approvals]
+      summary: Approve or reject a pending Maker-Checker request
+      description: Enforces Segregation of Duties (maker_actor_id != checker_actor_id); self-review returns 403 SOD_VIOLATION.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/ApprovalIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecisionRequest"
+      responses:
+        "200":
+          description: Decision recorded and (if approved) transition committed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingApproval"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/rules:
+    get:
+      tags: [Rules]
+      summary: List immutable rule configuration versions
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: psp_source
+          in: query
+          schema:
+            type: string
+        - name: currency
+          in: query
+          schema:
+            $ref: "#/components/schemas/CurrencyCode"
+        - name: active_only
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Immutable rule version records
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleConfigListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Rules]
+      summary: Create a new immutable rule version
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRuleConfigRequest"
+      responses:
+        "201":
+          description: Rule version persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/rules/{rule_version_id}:
+    get:
+      tags: [Rules]
+      summary: Fetch a specific rule configuration version
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: rule_version_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: Rule version configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/periods:
+    get:
+      tags: [Periods]
+      summary: List accounting periods and lock states
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: lock_state
+          in: query
+          schema:
+            $ref: "#/components/schemas/PeriodLockState"
+      responses:
+        "200":
+          description: Accounting period list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountingPeriodListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/periods/{period_key}:
+    get:
+      tags: [Periods]
+      summary: Fetch a single accounting period lock status
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: period_key
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PeriodKey"
+      responses:
+        "200":
+          description: Accounting period detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountingPeriod"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/periods/{period_key}/lock:
+    patch:
+      tags: [Periods]
+      summary: Advance accounting period lock state (OPEN -> SOFT -> HARD)
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: period_key
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PeriodKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePeriodLockRequest"
+      responses:
+        "200":
+          description: Accounting period lock updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountingPeriod"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/audit-logs:
+    get:
+      tags: [Audit]
+      summary: Query the append-only audit trail
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: batch_id
+          in: query
+          schema:
+            type: string
+        - name: period_key
+          in: query
+          schema:
+            $ref: "#/components/schemas/PeriodKey"
+        - name: actor_id
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: reason_code
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Append-only audit entries with chain verification status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditLogListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/sandbox/status:
+    get:
+      tags: [Sandbox]
+      summary: Inspect sandbox mode availability and synthetic tenant state
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Sandbox runtime status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/sandbox/reset:
+    post:
+      tags: [Sandbox]
+      summary: Reset the isolated synthetic sandbox tenant dataset
+      description: Disabled in production environments (403 SANDBOX_DISABLED).
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Synthetic dataset restored to baseline fixtures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Used when AUTH_MODE=api_key; verified using API_KEY_PEPPER server-side.
+    BearerOIDC:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Used when AUTH_MODE=oidc.
+    HeaderTenantAuth:
+      type: apiKey
+      in: header
+      name: X-Tenant-Id
+      description: Local/dev trusted-proxy mode only (AUTH_MODE=header). Pair with X-Actor-Id and X-Role.
+
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+      description: Optional caller correlation ID echoed in responses and audit entries.
+    BatchIdPath:
+      name: batch_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    ApprovalIdPath:
+      name: approval_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    CursorParam:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        maxLength: 256
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+
+  responses:
+    BadRequest:
+      description: Request failed schema or domain validation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid authentication credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Permission denied, SoD violation, or feature flag disabled
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource missing or outside active tenant scope (non-enumerating)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: FSM invalid transition, period locked, idempotency conflict, optimistic conflict, or replay integrity failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnprocessableEntity:
+      description: Checked int64 micro-unit overflow or numeric invariant failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    MicrosString:
+      type: string
+      pattern: "^-?(0|[1-9][0-9]{0,18})$"
+      description: Canonical base-10 integer string encoding signed int64 micro-units (1.00 = 1,000,000 micros). Never a JSON float.
+      example: "125000000"
+
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+      example: "USD"
+
+    PeriodKey:
+      type: string
+      pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+      example: "2026-12"
+
+    BatchState:
+      type: string
+      enum: [INGESTED, MATCHED, VARIANCE_HOLD, DISPUTED, RESOLVED]
+
+    PeriodLockState:
+      type: string
+      enum: [OPEN, SOFT, HARD]
+
+    ApprovalStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, EXPIRED]
+
+    RootCauseTag:
+      type: string
+      enum:
+        - TIMING_CUTOFF
+        - FEE_DISCREPANCY
+        - FX_SPREAD
+        - UNMATCHED_REFUND
+        - CHARGEBACK_DEBIT
+        - RESERVE_HOLD
+        - DUPLICATE_SETTLEMENT
+        - MISSING_PAYOUT
+        - MANUAL_ADJUSTMENT
+        - UNCLASSIFIED
+
+    ErrorCode:
+      type: string
+      enum:
+        - FSM_INVALID_TRANSITION
+        - PERIOD_LOCKED
+        - SOD_VIOLATION
+        - IDEMPOTENCY_CONFLICT
+        - OPTIMISTIC_CONFLICT
+        - TENANT_NOT_FOUND
+        - OVERFLOW_ERROR
+        - VALIDATION_ERROR
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - SHADOW_FLAG_DISABLED
+        - SANDBOX_DISABLED
+        - CHECKSUM_MISMATCH
+        - SEQUENCE_GAP
+        - INTERNAL_ERROR
+
+    ErrorDetail:
+      type: object
+      required: [field, reason]
+      properties:
+        field:
+          type: string
+        reason:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required: [code, message, retryable, correlation_id]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        retryable:
+          type: boolean
+        correlation_id:
+          type: string
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+
+    LedgerDeltas:
+      type: object
+      required:
+        - gross_micros
+        - fee_micros
+        - refund_micros
+        - chargeback_micros
+        - reserve_micros
+        - adjustment_micros
+      properties:
+        gross_micros:
+          $ref: "#/components/schemas/MicrosString"
+        fee_micros:
+          $ref: "#/components/schemas/MicrosString"
+        refund_micros:
+          $ref: "#/components/schemas/MicrosString"
+        chargeback_micros:
+          $ref: "#/components/schemas/MicrosString"
+        reserve_micros:
+          $ref: "#/components/schemas/MicrosString"
+        adjustment_micros:
+          $ref: "#/components/schemas/MicrosString"
+
+    Batch:
+      type: object
+      required:
+        - batch_id
+        - tenant_id
+        - psp_source
+        - period_key
+        - currency
+        - state
+        - gross_micros
+        - fee_micros
+        - refund_micros
+        - chargeback_micros
+        - reserve_micros
+        - adjustment_micros
+        - net_micros
+        - expected_net_micros
+        - variance_micros
+        - root_cause_tag
+        - rule_version_id
+        - last_sequence_num
+        - checksum_sha256
+        - is_synthetic
+        - version
+        - created_at
+        - updated_at
+      properties:
+        batch_id:
+          type: string
+        tenant_id:
+          type: string
+        psp_source:
+          type: string
+        period_key:
+          $ref: "#/components/schemas/PeriodKey"
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        state:
+          $ref: "#/components/schemas/BatchState"
+        gross_micros:
+          $ref: "#/components/schemas/MicrosString"
+        fee_micros:
+          $ref: "#/components/schemas/MicrosString"
+        refund_micros:
+          $ref: "#/components/schemas/MicrosString"
+        chargeback_micros:
+          $ref: "#/components/schemas/MicrosString"
+        reserve_micros:
+          $ref: "#/components/schemas/MicrosString"
+        adjustment_micros:
+          $ref: "#/components/schemas/MicrosString"
+        net_micros:
+          $ref: "#/components/schemas/MicrosString"
+        expected_net_micros:
+          $ref: "#/components/schemas/MicrosString"
+        variance_micros:
+          $ref: "#/components/schemas/MicrosString"
+        root_cause_tag:
+          $ref: "#/components/schemas/RootCauseTag"
+        rule_version_id:
+          type: string
+        last_sequence_num:
+          type: integer
+          format: int64
+        checksum_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        is_synthetic:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    BatchListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Batch"
+        total:
+          type: integer
+          format: int64
+        next_cursor:
+          type: string
+          nullable: true
+
+    IngestBatchRequest:
+      type: object
+      required:
+        - idempotency_key
+        - batch_id
+        - psp_source
+        - period_key
+        - currency
+        - rule_version_id
+        - expected_net_micros
+        - deltas
+      properties:
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 256
+        batch_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        psp_source:
+          type: string
+          minLength: 1
+          maxLength: 64
+        period_key:
+          $ref: "#/components/schemas/PeriodKey"
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        rule_version_id:
+          type: string
+        expected_net_micros:
+          $ref: "#/components/schemas/MicrosString"
+        deltas:
+          $ref: "#/components/schemas/LedgerDeltas"
+
+    TransitionRequest:
+      type: object
+      required:
+        - idempotency_key
+        - target_state
+        - reason_code
+        - deltas
+      properties:
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 256
+        target_state:
+          $ref: "#/components/schemas/BatchState"
+        reason_code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        root_cause_tag:
+          $ref: "#/components/schemas/RootCauseTag"
+        expected_version:
+          type: integer
+          format: int64
+          minimum: 1
+        deltas:
+          $ref: "#/components/schemas/LedgerDeltas"
+
+    TransitionResponse:
+      type: object
+      required: [outcome, correlation_id]
+      properties:
+        outcome:
+          type: string
+          enum: [APPLIED, PENDING_APPROVAL]
+        batch:
+          $ref: "#/components/schemas/Batch"
+        event:
+          $ref: "#/components/schemas/LedgerEvent"
+        approval:
+          $ref: "#/components/schemas/PendingApproval"
+        correlation_id:
+          type: string
+
+    LedgerEvent:
+      type: object
+      required:
+        - event_id
+        - tenant_id
+        - batch_id
+        - sequence_num
+        - idempotency_key
+        - event_type
+        - to_state
+        - reason_code
+        - gross_micros
+        - fee_micros
+        - refund_micros
+        - chargeback_micros
+        - reserve_micros
+        - adjustment_micros
+        - net_micros
+        - variance_micros
+        - rule_version_id
+        - actor_id
+        - actor_role
+        - correlation_id
+        - checksum_sha256
+        - recorded_at
+      properties:
+        event_id:
+          type: string
+        tenant_id:
+          type: string
+        batch_id:
+          type: string
+        sequence_num:
+          type: integer
+          format: int64
+        idempotency_key:
+          type: string
+        event_type:
+          type: string
+          enum: [BATCH_INGESTED, STATE_TRANSITION, VARIANCE_ADJUSTMENT, APPROVAL_EXECUTED, REPLAY_VERIFIED]
+        from_state:
+          allOf:
+            - $ref: "#/components/schemas/BatchState"
+          nullable: true
+        to_state:
+          $ref: "#/components/schemas/BatchState"
+        reason_code:
+          type: string
+        gross_micros:
+          $ref: "#/components/schemas/MicrosString"
+        fee_micros:
+          $ref: "#/components/schemas/MicrosString"
+        refund_micros:
+          $ref: "#/components/schemas/MicrosString"
+        chargeback_micros:
+          $ref: "#/components/schemas/MicrosString"
+        reserve_micros:
+          $ref: "#/components/schemas/MicrosString"
+        adjustment_micros:
+          $ref: "#/components/schemas/MicrosString"
+        net_micros:
+          $ref: "#/components/schemas/MicrosString"
+        variance_micros:
+          $ref: "#/components/schemas/MicrosString"
+        rule_version_id:
+          type: string
+        actor_id:
+          type: string
+        actor_role:
+          type: string
+        correlation_id:
+          type: string
+        prev_checksum_sha256:
+          type: string
+          nullable: true
+          pattern: "^[0-9a-f]{64}$"
+        checksum_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        recorded_at:
+          type: string
+          format: date-time
+
+    LedgerEventListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerEvent"
+
+    PendingApproval:
+      type: object
+      required:
+        - approval_id
+        - tenant_id
+        - batch_id
+        - period_key
+        - rule_version_id
+        - idempotency_key
+        - from_state
+        - to_state
+        - reason_code
+        - gross_micros
+        - fee_micros
+        - refund_micros
+        - chargeback_micros
+        - reserve_micros
+        - adjustment_micros
+        - proposed_abs_delta_micros
+        - approval_threshold_micros
+        - maker_actor_id
+        - status
+        - correlation_id
+        - version
+        - created_at
+        - expires_at
+      properties:
+        approval_id:
+          type: string
+        tenant_id:
+          type: string
+        batch_id:
+          type: string
+        period_key:
+          $ref: "#/components/schemas/PeriodKey"
+        rule_version_id:
+          type: string
+        idempotency_key:
+          type: string
+        from_state:
+          $ref: "#/components/schemas/BatchState"
+        to_state:
+          $ref: "#/components/schemas/BatchState"
+        reason_code:
+          type: string
+        gross_micros:
+          $ref: "#/components/schemas/MicrosString"
+        fee_micros:
+          $ref: "#/components/schemas/MicrosString"
+        refund_micros:
+          $ref: "#/components/schemas/MicrosString"
+        chargeback_micros:
+          $ref: "#/components/schemas/MicrosString"
+        reserve_micros:
+          $ref: "#/components/schemas/MicrosString"
+        adjustment_micros:
+          $ref: "#/components/schemas/MicrosString"
+        proposed_abs_delta_micros:
+          $ref: "#/components/schemas/MicrosString"
+        approval_threshold_micros:
+          $ref: "#/components/schemas/MicrosString"
+        maker_actor_id:
+          type: string
+        checker_actor_id:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/ApprovalStatus"
+        decision_reason_code:
+          type: string
+          nullable: true
+        decision_note:
+          type: string
+          nullable: true
+          maxLength: 280
+        correlation_id:
+          type: string
+        version:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+
+    ApprovalListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PendingApproval"
+        total:
+          type: integer
+          format: int64
+        next_cursor:
+          type: string
+          nullable: true
+
+    ApprovalDecisionRequest:
+      type: object
+      required: [decision, reason_code, expected_version, idempotency_key]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        reason_code:
+          type: string
+          enum:
+            - EVIDENCE_VERIFIED
+            - PSP_STATEMENT_MATCHED
+            - CONTRACT_FEE_CONFIRMED
+            - CHARGEBACK_VALIDATED
+            - CUTOFF_TIMING_CONFIRMED
+            - INSUFFICIENT_EVIDENCE
+            - AMOUNT_MISMATCH
+            - WRONG_REASON_CODE
+            - DUPLICATE_REQUEST
+            - PERIOD_POLICY_BLOCK
+        note:
+          type: string
+          maxLength: 280
+        expected_version:
+          type: integer
+          format: int64
+          minimum: 1
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 256
+
+    RuleConfig:
+      type: object
+      required:
+        - tenant_id
+        - rule_version_id
+        - psp_source
+        - currency
+        - tolerance_micros
+        - approval_threshold_micros
+        - cutoff_time_local
+        - cutoff_timezone
+        - clearing_schedule
+        - effective_from
+        - is_active
+        - created_by_actor_id
+        - checksum_sha256
+        - created_at
+      properties:
+        tenant_id:
+          type: string
+        rule_version_id:
+          type: string
+        psp_source:
+          type: string
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        tolerance_micros:
+          $ref: "#/components/schemas/MicrosString"
+        approval_threshold_micros:
+          $ref: "#/components/schemas/MicrosString"
+        cutoff_time_local:
+          type: string
+          example: "23:59"
+        cutoff_timezone:
+          type: string
+          example: "UTC"
+        clearing_schedule:
+          type: string
+          example: "T+1_BUSINESS_DAY"
+        effective_from:
+          type: string
+          format: date-time
+        effective_to:
+          type: string
+          format: date-time
+          nullable: true
+        is_active:
+          type: boolean
+        created_by_actor_id:
+          type: string
+        checksum_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        created_at:
+          type: string
+          format: date-time
+
+    RuleConfigListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuleConfig"
+
+    CreateRuleConfigRequest:
+      type: object
+      required:
+        - rule_version_id
+        - psp_source
+        - currency
+        - tolerance_micros
+        - approval_threshold_micros
+        - cutoff_time_local
+        - cutoff_timezone
+        - clearing_schedule
+        - effective_from
+      properties:
+        rule_version_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        psp_source:
+          type: string
+          minLength: 1
+          maxLength: 64
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        tolerance_micros:
+          $ref: "#/components/schemas/MicrosString"
+        approval_threshold_micros:
+          $ref: "#/components/schemas/MicrosString"
+        cutoff_time_local:
+          type: string
+          example: "17:00"
+        cutoff_timezone:
+          type: string
+          example: "America/New_York"
+        clearing_schedule:
+          type: string
+          example: "LOCAL_BANK_NEXT_DAY"
+        effective_from:
+          type: string
+          format: date-time
+        effective_to:
+          type: string
+          format: date-time
+          nullable: true
+
+    ReplayStep:
+      type: object
+      required: [sequence_num, event, state_before, state_after, checksum_matches]
+      properties:
+        sequence_num:
+          type: integer
+          format: int64
+        event:
+          $ref: "#/components/schemas/LedgerEvent"
+        state_before:
+          $ref: "#/components/schemas/LedgerDeltas"
+        state_after:
+          $ref: "#/components/schemas/LedgerDeltas"
+        net_micros:
+          $ref: "#/components/schemas/MicrosString"
+        variance_micros:
+          $ref: "#/components/schemas/MicrosString"
+        checksum_matches:
+          type: boolean
+
+    ReplayVerificationResult:
+      type: object
+      required:
+        - batch_id
+        - permutations_checked
+        - variance_delta_micros
+        - checksum_verified
+        - final_checksum_sha256
+      properties:
+        batch_id:
+          type: string
+        permutations_checked:
+          type: integer
+        variance_delta_micros:
+          $ref: "#/components/schemas/MicrosString"
+        checksum_verified:
+          type: boolean
+        final_checksum_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+
+    ReplayResponse:
+      type: object
+      required: [batch_id, rule_version_id, steps, checksum_verified, variance_delta_micros]
+      properties:
+        batch_id:
+          type: string
+        rule_version_id:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReplayStep"
+        checksum_verified:
+          type: boolean
+        variance_delta_micros:
+          $ref: "#/components/schemas/MicrosString"
+        permutation_result:
+          $ref: "#/components/schemas/ReplayVerificationResult"
+
+    ShadowRunRequest:
+      type: object
+      required:
+        - base_rule_version_id
+        - tolerance_micros
+        - approval_threshold_micros
+        - cutoff_time_local
+        - cutoff_timezone
+      properties:
+        base_rule_version_id:
+          type: string
+        period_key:
+          $ref: "#/components/schemas/PeriodKey"
+        tolerance_micros:
+          $ref: "#/components/schemas/MicrosString"
+        approval_threshold_micros:
+          $ref: "#/components/schemas/MicrosString"
+        cutoff_time_local:
+          type: string
+        cutoff_timezone:
+          type: string
+        clearing_schedule:
+          type: string
+
+    ShadowBatchDiff:
+      type: object
+      required:
+        - batch_id
+        - current_state
+        - simulated_state
+        - variance_micros
+        - would_require_approval
+      properties:
+        batch_id:
+          type: string
+        current_state:
+          $ref: "#/components/schemas/BatchState"
+        simulated_state:
+          $ref: "#/components/schemas/BatchState"
+        variance_micros:
+          $ref: "#/components/schemas/MicrosString"
+        would_require_approval:
+          type: boolean
+
+    ShadowRunResponse:
+      type: object
+      required: [batches_evaluated, state_flips, ledger_writes, diffs]
+      properties:
+        batches_evaluated:
+          type: integer
+          format: int64
+        state_flips:
+          type: integer
+          format: int64
+        ledger_writes:
+          type: integer
+          enum: [0]
+        diffs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowBatchDiff"
+
+    AccountingPeriod:
+      type: object
+      required: [tenant_id, period_key, lock_state, version, updated_at]
+      properties:
+        tenant_id:
+          type: string
+        period_key:
+          $ref: "#/components/schemas/PeriodKey"
+        lock_state:
+          $ref: "#/components/schemas/PeriodLockState"
+        soft_locked_at:
+          type: string
+          format: date-time
+          nullable: true
+        soft_locked_by_actor_id:
+          type: string
+          nullable: true
+        hard_locked_at:
+          type: string
+          format: date-time
+          nullable: true
+        hard_locked_by_actor_id:
+          type: string
+          nullable: true
+        reason_code:
+          type: string
+          nullable: true
+        version:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+
+    AccountingPeriodListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountingPeriod"
+
+    UpdatePeriodLockRequest:
+      type: object
+      required: [target_lock_state, reason_code, expected_version]
+      properties:
+        target_lock_state:
+          type: string
+          enum: [SOFT, HARD]
+        reason_code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        expected_version:
+          type: integer
+          format: int64
+          minimum: 1
+
+    AuditLogEntry:
+      type: object
+      required:
+        - audit_id
+        - tenant_id
+        - actor_id
+        - actor_role
+        - action
+        - outcome
+        - correlation_id
+        - entry_hash_sha256
+        - recorded_at
+      properties:
+        audit_id:
+          type: integer
+          format: int64
+        tenant_id:
+          type: string
+        batch_id:
+          type: string
+          nullable: true
+        period_key:
+          allOf:
+            - $ref: "#/components/schemas/PeriodKey"
+          nullable: true
+        actor_id:
+          type: string
+        actor_role:
+          type: string
+        action:
+          type: string
+        from_state:
+          allOf:
+            - $ref: "#/components/schemas/BatchState"
+          nullable: true
+        to_state:
+          allOf:
+            - $ref: "#/components/schemas/BatchState"
+          nullable: true
+        outcome:
+          type: string
+          enum: [ALLOWED, REJECTED, PENDING_APPROVAL]
+        error_code:
+          allOf:
+            - $ref: "#/components/schemas/ErrorCode"
+          nullable: true
+        reason_code:
+          type: string
+          nullable: true
+        correlation_id:
+          type: string
+        idempotency_key:
+          type: string
+          nullable: true
+        prev_hash_sha256:
+          type: string
+          nullable: true
+          pattern: "^[0-9a-f]{64}$"
+        entry_hash_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        recorded_at:
+          type: string
+          format: date-time
+
+    AuditLogListResponse:
+      type: object
+      required: [items, chain_verified]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogEntry"
+        chain_verified:
+          type: boolean
+        next_cursor:
+          type: string
+          nullable: true
+
+    SandboxStatus:
+      type: object
+      required: [sandbox_enabled, active_mode, tenant_id]
+      properties:
+        sandbox_enabled:
+          type: boolean
+        active_mode:
+          type: string
+          enum: [LIVE, SANDBOX]
+        tenant_id:
+          type: string
+        reset_at:
+          type: string
+          format: date-time
+          nullable: true
