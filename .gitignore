@@ -1,0 +1,36 @@
+# Antigravity rules / local config
+.antigravity/
+
+# Go build & test artifacts
+/bin/
+/settlestate-core
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+
+# Node / React / Vite (web/)
+web/node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local DB / Docker volumes / logs
+*.log
+*.tmp
+tmp/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
